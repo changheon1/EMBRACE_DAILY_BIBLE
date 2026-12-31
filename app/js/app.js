@@ -220,7 +220,7 @@ async function shareDialog(day, reading, note) {
   const url = `${location.origin}${location.pathname}#/share/${share.token}`;
   const streak = currentStreak(daySet(entries), day);
   const preview = h('img', { className: 'card-preview', alt: t('imageTitle') });
-  let blobs = {}, previewUrl = '', version = 0;
+  let jpg = null, previewUrl = '', version = 0;
 
   async function draw() {
     const mine = ++version;
@@ -231,11 +231,11 @@ async function shareDialog(day, reading, note) {
       title: reading?.title, note: include.checked ? note.trim() : '',
       streak: streak > 1 ? `${t('streak')} ${streak}${lang === 'ko' ? '일' : ' days'}` : '',
     });
-    const [png, jpg] = await Promise.all([toBlob(canvas, 'image/png'), toBlob(canvas, 'image/jpeg')]);
+    const blob = await toBlob(canvas, 'image/jpeg');
     if (mine !== version) return;
-    blobs = { png, jpg };
+    jpg = blob;
     URL.revokeObjectURL(previewUrl);
-    preview.src = previewUrl = URL.createObjectURL(png);
+    preview.src = previewUrl = URL.createObjectURL(jpg);
   }
   const include = h('input', { type: 'checkbox', checked: share.include_note, disabled: !note.trim(), onchange: async () => {
     include.disabled = true;
@@ -249,10 +249,11 @@ async function shareDialog(day, reading, note) {
     try { await navigator.clipboard.writeText(url); } catch { field.select(); if (!document.execCommand('copy')) return; }
     toast(t('copied'));
   }
-  async function image(ext) {
-    const file = new File([blobs[ext]], `daily-bible-${day}.${ext}`, { type: blobs[ext].type });
-    const touch = matchMedia('(pointer: coarse)').matches;
-    if (touch && navigator.canShare?.({ files: [file] })) {
+  // 아이폰은 바로 내려받으면 사진 앱이 아닌 '파일'에 들어가므로, 공유 창의 '이미지 저장'을 씀
+  async function saveImage() {
+    const file = new File([jpg], `embrace-daily-bible-${day}.jpg`, { type: 'image/jpeg' });
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (ios && navigator.canShare?.({ files: [file] })) {
       try { return await navigator.share({ files: [file] }); } catch (e) { if (e.name === 'AbortError') return; }
     }
     download(file, file.name);
@@ -269,7 +270,7 @@ async function shareDialog(day, reading, note) {
         try { await store.deleteShare(share.token); dialog.close(); toast(t('revoked')); } catch (e) { fail(e); }
       })),
       h('h3', {}, t('imageTitle')), preview,
-      h('div', { className: 'pair' }, btn('ghost', t('imgPng'), () => image('png')), btn('ghost', t('imgJpg'), () => image('jpg'))),
+      btn('primary', t('saveImage'), saveImage),
       h('p', { className: 'hint' }, t('imgHint'))));
   await draw();
   document.body.append(dialog);
@@ -352,7 +353,7 @@ function meView() {
         try {
           const rows = await store.entries({ notes: true });
           const text = rows.map((e) => `${e.day}${e.completed_at ? ' ⭐' : ''}\n${e.note}\n`).join('\n');
-          download(new Blob(['\ufeff', text], { type: 'text/plain;charset=utf-8' }), `daily-bible-${today()}.txt`);
+          download(new Blob(['\ufeff', text], { type: 'text/plain;charset=utf-8' }), `embrace-daily-bible-${today()}.txt`);
         } catch (e) { fail(e); }
       }),
       btn('text', t('logout'), () => store.signOut().catch(fail))));

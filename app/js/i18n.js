@@ -24,7 +24,7 @@ const T = {
   linkInfo: ['링크를 가진 사람은 누구나 로그인 없이 볼 수 있어요.', 'Anyone with the link can view this without signing in.'],
   copy: ['링크 복사', 'Copy link'], copied: ['링크를 복사했어요. 카톡방에 붙여넣으세요.', 'Link copied. Paste it into your chat.'],
   send: ['카톡 등으로 보내기', 'Send link'], revoke: ['링크 없애기', 'Turn off link'], revoked: ['링크를 없앴어요.', 'Link turned off.'],
-  imageTitle: ['이미지로 나누기', 'Share as image'], imgPng: ['PNG', 'PNG'], imgJpg: ['JPG', 'JPG'],
+  imageTitle: ['이미지로 나누기', 'Share as image'], saveImage: ['이미지 저장', 'Download image'],
   imgHint: ['저장이 안 되면 위 이미지를 길게 눌러 저장하세요.', 'If saving does not work, press and hold the image above.'],
   close: ['닫기', 'Close'], streak: ['연속', 'Streak'], best: ['최고 연속', 'Longest'], thisMonth: ['이번 달', 'This month'], total: ['모두', 'Total'],
   prev: ['이전', 'Previous'], next: ['다음', 'Next'], goToday: ['오늘로', 'Go to today'],

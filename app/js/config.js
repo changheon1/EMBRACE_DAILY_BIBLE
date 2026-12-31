@@ -6,7 +6,7 @@ const ENVIRONMENTS = {
 };
 
 export const APP = {
-  name: { ko: '우리교회 매일성경', en: 'Our Church Daily Bible' },
+  name: { ko: 'EMBRACE DAILY BIBLE', en: 'EMBRACE DAILY BIBLE' },
   providers: ['kakao', 'google'],
 };
 
