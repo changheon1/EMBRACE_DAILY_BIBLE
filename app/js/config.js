@@ -10,10 +10,10 @@ export const APP = {
   providers: ['kakao', 'google'],
 };
 
-// 내 컴퓨터(localhost)와 /dev/ 주소는 DEV, 나머지는 PROD
+// 내 컴퓨터(localhost)와 이름이 _dev로 끝나는 저장소의 주소는 DEV, 나머지는 PROD
 export function pickEnv({ hostname, pathname }) {
   const local = hostname === 'localhost' || hostname === '127.0.0.1';
-  return local || pathname.split('/').includes('dev') ? 'dev' : 'prod';
+  return local || /^\/[^/]*_dev(\/|$)/i.test(pathname) ? 'dev' : 'prod';
 }
 
 export const ENV = pickEnv(globalThis.location ?? { hostname: 'localhost', pathname: '/' });

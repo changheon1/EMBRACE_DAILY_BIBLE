@@ -47,8 +47,8 @@ test('날짜', () => {
   assert.deepEqual([monthGrid(2027, 1).lead, monthGrid(2027, 2).days.length], [5, 28]);
 });
 test('환경 구분', () => {
-  assert.equal(pickEnv({ hostname: 'x.github.io', pathname: '/church_daily_bible/' }), 'prod');
-  assert.equal(pickEnv({ hostname: 'x.github.io', pathname: '/church_daily_bible/dev/' }), 'dev');
+  assert.equal(pickEnv({ hostname: 'x.github.io', pathname: '/EMBRACE_DAILY_BIBLE/' }), 'prod');
+  assert.equal(pickEnv({ hostname: 'x.github.io', pathname: '/EMBRACE_DAILY_BIBLE_dev/' }), 'dev');
 });
 test('화면 문구가 빠짐없이 있음', async () => {
   const { readFile } = await import('node:fs/promises');

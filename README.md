@@ -7,26 +7,23 @@
 테스트는 `npm test`.
 
 ## 환경
-| | 브랜치 | 주소 | DB |
+| | 저장소 | 주소 | DB |
 |---|---|---|---|
-| DEV | `develop` | `/church_daily_bible/dev/` | Supabase DEV |
-| PROD | `main` | `/church_daily_bible/` | Supabase PROD |
+| DEV | [EMBRACE_DAILY_BIBLE_dev](https://github.com/changheon1/EMBRACE_DAILY_BIBLE_dev) | https://changheon1.github.io/EMBRACE_DAILY_BIBLE_dev/ | Supabase DEV |
+| PROD | [EMBRACE_DAILY_BIBLE](https://github.com/changheon1/EMBRACE_DAILY_BIBLE) | https://changheon1.github.io/EMBRACE_DAILY_BIBLE/ | Supabase PROD |
 
-고칠 때는 `develop`에 올려 DEV에서 확인하고, `main`으로 합치면 PROD에 반영됩니다.
+코드는 하나이고 두 곳에 올립니다. 먼저 `git push dev main`으로 DEV에서 확인하고, 괜찮으면 `git push prod main`으로 PROD에 반영합니다.
 
 ## 처음 설정
-### 1. GitHub
-1. 새 저장소 `church_daily_bible`를 만듭니다. 무료 계정에서 Pages를 쓰려면 Public이어야 합니다. 묵상과 사진은 저장소가 아니라 Supabase에 저장됩니다.
-2. `main`과 `develop` 브랜치를 모두 올립니다.
-3. Settings → Pages → Source를 **GitHub Actions**로 바꿉니다.
-4. Settings → Environments → github-pages → Deployment branches에 `develop`을 추가합니다. 안 하면 DEV 배포가 거부됩니다.
+### 1. GitHub (두 저장소 각각)
+Settings → Pages → Source를 **GitHub Actions**로 바꾼 뒤, Actions 탭에서 "Deploy to GitHub Pages"를 다시 실행합니다. 묵상과 사진은 저장소가 아니라 Supabase에 저장됩니다.
 
 ### 2. Supabase (DEV, PROD 각각 한 번씩)
 1. 프로젝트를 만듭니다. 지역은 교회와 가까운 곳으로 고릅니다.
 2. SQL Editor에서 `supabase/migrations/001_init.sql` 전체를 실행합니다.
 3. Authentication → URL Configuration의 **Site URL과 Redirect URLs**에 앱 주소를 넣습니다.
-   - DEV: `https://<계정>.github.io/church_daily_bible/dev/`, `http://localhost:5510/`
-   - PROD: `https://<계정>.github.io/church_daily_bible/`
+   - DEV: `https://changheon1.github.io/EMBRACE_DAILY_BIBLE_dev/`, `http://localhost:5510/`
+   - PROD: `https://changheon1.github.io/EMBRACE_DAILY_BIBLE/`
 4. Project URL과 publishable(anon) 키를 `app/js/config.js`에 넣습니다. **secret / service_role 키는 넣으면 안 됩니다.**
 
 ### 3. 로그인

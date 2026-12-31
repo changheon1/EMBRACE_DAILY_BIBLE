@@ -1,10 +1,11 @@
 name: Deploy to GitHub Pages
 
-# main    -> PROD  https://<계정>.github.io/<저장소>/
-# develop -> DEV   https://<계정>.github.io/<저장소>/dev/
+# 같은 코드를 두 저장소에 올립니다. main에 올리면 그 저장소의 사이트가 바뀝니다.
+# EMBRACE_DAILY_BIBLE_dev -> DEV
+# EMBRACE_DAILY_BIBLE     -> PROD
 on:
   push:
-    branches: ["main", "develop"]
+    branches: ["main"]
   workflow_dispatch:
 
 permissions:
@@ -23,38 +24,24 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout PROD (main)
-        uses: actions/checkout@v4
-        with:
-          ref: main
-          path: prod
-      - name: Checkout DEV (develop)
-        uses: actions/checkout@v4
-        with:
-          ref: develop
-          path: dev
+      - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Test
-        run: |
-          (cd prod && npm test)
-          (cd dev && npm test)
+        run: npm test
       - name: Setup Pages
         id: pages
         uses: actions/configure-pages@v5
-      - name: Build site
+      - name: Set site address
         env:
           BASE: ${{ steps.pages.outputs.base_url }}
         run: |
-          mkdir site
-          cp -r prod/app/. site/
-          cp -r dev/app site/dev
-          sed -i "s|__BASE_URL__|${BASE%/}/|" site/index.html
-          sed -i "s|__BASE_URL__|${BASE%/}/dev/|; s|<title>|<title>[DEV] |" site/dev/index.html
+          sed -i "s|__BASE_URL__|${BASE%/}/|" app/index.html
+          case "$GITHUB_REPOSITORY" in *_dev) sed -i "s|<title>|<title>[DEV] |" app/index.html ;; esac
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: app
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
