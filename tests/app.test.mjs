@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseReference, parsePlan, formatReference, selectVerses, BOOKS } from '../app/js/bible.js';
 import { currentStreak, longestStreak, monthGrid, isDay, addDays } from '../app/js/dates.js';
+import { rankStars, toCsv } from '../app/js/stats.js';
+import { createKeys, vapidHeader } from '../supabase/functions/remind/vapid.js';
 import { pickEnv } from '../app/js/config.js';
 
 const ref = (s) => { const r = parseReference(s); return r && [r.book, r.start_chapter, r.start_verse, r.end_chapter, r.end_verse]; };
@@ -51,8 +53,23 @@ test('환경 구분', () => {
 test('화면 문구가 빠짐없이 있음', async () => {
   const { readFile } = await import('node:fs/promises');
   const read = (f) => readFile(new URL(`../app/js/${f}`, import.meta.url), 'utf8');
-  const [app, words] = [await read('app.js'), await read('i18n.js')];
-  const used = [...app.matchAll(/\bt\('(\w+)'/g), ...app.matchAll(/stat\('(\w+)'/g)].map((m) => m[1]);
-  assert.ok(used.length > 40);
+  const [app, words] = [await read('app.js') + await read('admin.js'), await read('i18n.js')];
+  const used = [...app.matchAll(/\bt\('(\w+)'/g), ...app.matchAll(/stat\('(\w+)'/g), ...app.matchAll(/'((?:tab|role|remind)[A-Z]\w+)'/g)].map((m) => m[1]);
+  assert.ok(used.length > 80);
   for (const key of new Set(used)) assert.match(words, new RegExp(`\\b${key}: \\[`), key);
+});
+test('연말 순위와 CSV', () => {
+  const p = (display_name, days) => ({ display_name, days });
+  const r = rankStars([p('나', ['2027-01-01']), p('가', ['2027-01-02']), p('다', ['2027-01-01', '2027-01-02'])], '2027', '2027-01-04');
+  assert.deepEqual(r.map((x) => [x.rank, x.display_name, x.rate, x.streak]), [[1, '다', 50, 2], [2, '가', 25, 1], [2, '나', 25, 1]]);
+  assert.equal(toCsv([['=1+1', 'a,"b"', 3]]), '\'=1+1,"a,""b""",3');
+});
+test('알림 서명이 공개키로 검증됨', async () => {
+  const { publicKey, privateJwk } = await createKeys();
+  const header = await vapidHeader('https://web.push.apple.com/abc', privateJwk, 'https://example.org');
+  const [, h, c, sig, k] = header.match(/^vapid t=([\w-]+)\.([\w-]+)\.([\w-]+), k=([\w-]+)$/);
+  assert.equal(k, publicKey);
+  const key = await crypto.subtle.importKey('raw', Buffer.from(k, 'base64url'), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+  assert.ok(await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, Buffer.from(sig, 'base64url'), Buffer.from(`${h}.${c}`)));
+  assert.equal(JSON.parse(Buffer.from(c, 'base64url')).aud, 'https://web.push.apple.com');
 });

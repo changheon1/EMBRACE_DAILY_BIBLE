@@ -2,32 +2,36 @@ import { APP, DEMO, CONFIG } from './config.js';
 import { createStore } from './data.js';
 import { h, star, toast, download } from './dom.js';
 import { t, lang, setLang } from './i18n.js';
-import { loadPassage, formatReference, krvLink, parsePlan } from './bible.js';
+import { loadPassage, formatReference, krvLink } from './bible.js';
 import { today, addDays, isDay, parse, monthGrid, currentStreak, longestStreak, formatDay } from './dates.js';
 import { drawCard, loadImage, toBlob } from './card.js';
+import { starsView, membersView, planView } from './admin.js';
+import { pushState, saveLang, allowNotifications, subscribe, unsubscribe, preview, isIos } from './push.js';
 
 const root = document.getElementById('app');
-const dayUnit = () => (lang === 'ko' ? '일' : ' days');
+export const dayUnit = () => (lang === 'ko' ? '일' : ' days');
 const inKakao = /KAKAOTALK/i.test(navigator.userAgent);
 let store, uid = null, me = null, turn = 0;
 let editor = null; // 지금 쓰고 있는 묵상: { dirty, save, discard }
 let here = '';
 
+export const ctx = { get store() { return store; }, get me() { return me; } };
 const go = (hash) => { if (location.hash === hash) render(); else location.hash = hash; };
-const fail = (e) => { console.error(e); toast(t('error')); };
-const btn = (cls, label, onclick, props = {}) => h('button', { type: 'button', className: cls, onclick, ...props }, label);
-const avatar = (person, cls = 'avatar') => {
+export const fail = (e) => { console.error(e); toast(t('error')); };
+export const btn = (cls, label, onclick, props = {}) => h('button', { type: 'button', className: cls, onclick, ...props }, label);
+export const avatar = (person, cls = 'avatar') => {
   const url = store.avatarUrl(person.avatar_path);
   return url ? h('img', { className: cls, src: url, alt: '' })
     : h('span', { className: `${cls} initial`, 'aria-hidden': 'true' }, [...(person.display_name || '?')][0]);
 };
-const langButton = () => btn('lang', lang === 'ko' ? 'EN' : '한글', () => guarded(() => { setLang(lang === 'ko' ? 'en' : 'ko'); render(); }),
+const langButton = () => btn('lang', lang === 'ko' ? 'EN' : '한글', () => guarded(() => { setLang(lang === 'ko' ? 'en' : 'ko'); saveLang(lang); render(); }),
   { 'aria-label': lang === 'ko' ? 'Switch to English' : '한국어로 바꾸기' });
 
 // ---------- 틀 ----------
-function shell(active, ...content) {
-  const tabs = [['today', '#/today'], ['calendar', '#/calendar'], ['me', '#/me']];
-  if (me?.role === 'admin') tabs.push(['admin', '#/admin']);
+export function shell(active, ...content) {
+  const tabs = [['today', '#/today'], ['feed', '#/feed'], ['calendar', '#/calendar'], ['me', '#/me']];
+  if (me.role === 'admin') tabs.push(['admin', '#/stars']);
+  else if (me.role === 'keeper') tabs.push(['tent', '#/stars']);
   root.replaceChildren(
     h('header', { className: 'top' }, h('a', { className: 'brand', href: '#/today' }, star(), APP.name[lang]), langButton()),
     DEMO && h('p', { className: 'demo' }, t('demoNote')),
@@ -65,7 +69,7 @@ function onHash() {
   } else render();
 }
 
-async function render() {
+export async function render() {
   const mine = ++turn;
   const live = () => mine === turn;
   editor = null;
@@ -76,15 +80,19 @@ async function render() {
     if (!store) return loginView();
     if (page === 'share' && arg) return await shareView(arg, live);
     if (!uid) return loginView();
-    if (page === 'calendar') await calendarView(arg, live);
-    else if (page === 'me') meView();
-    else if (page === 'admin' && me.role === 'admin') await adminView(arg, live);
+    if (!me.approved) return waitingView();
+    if (page === 'feed') await feedView(live);
+    else if (page === 'calendar') await calendarView(arg, live);
+    else if (page === 'me') await meView(live);
+    else if (page === 'stars' && me.role !== 'member') await starsView(arg, live);
+    else if (page === 'members' && me.role === 'admin') await membersView(live);
+    else if (page === 'plan' && me.role === 'admin') await planView(arg, live);
     else await dayView(isDay(arg) ? arg : today(), live);
     if (live()) window.scrollTo(0, 0);
   } catch (e) {
     if (!live()) return;
     console.error(e);
-    shell(page, h('div', { className: 'empty' }, h('p', {}, t('error')), btn('ghost', t('retry'), render)));
+    root.replaceChildren(h('div', { className: 'empty' }, h('p', {}, t('error')), btn('ghost', t('retry'), render)));
   }
 }
 
@@ -105,6 +113,45 @@ function loginView() {
     h('div', { className: 'login-copy' }, star('star big'), h('p', { className: 'church' }, APP.name[lang]),
       h('h1', {}, t('loginLead')), h('p', {}, t('loginSub'))),
     h('div', { className: 'login-actions' }, actions)));
+}
+
+function waitingView() {
+  root.replaceChildren(h('div', { className: 'login' },
+    h('div', { className: 'login-top' }, langButton()),
+    h('div', { className: 'login-copy' }, star('star big'), h('h1', {}, t('waitTitle')), h('p', {}, t('waitBody', { name: me.display_name || t('noName') }))),
+    h('div', { className: 'login-actions' }, btn('primary', t('waitCheck'), () => location.reload()), btn('text', t('logout'), signOut))));
+}
+
+// ---------- 사진 ----------
+async function shrink(file, max) {
+  const img = await createImageBitmap(file);
+  const k = Math.min(1, max / Math.max(img.width, img.height));
+  const canvas = h('canvas', { width: Math.round(img.width * k), height: Math.round(img.height * k) });
+  canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+  return toBlob(canvas, 'image/jpeg'); // 다시 그리면서 위치 정보 등은 사라짐
+}
+let pickers = 0;
+// value: undefined = 바꾸지 않음, null = 뺌, Blob = 새 사진
+function photoPicker(currentUrl, onchange) {
+  const id = `photo-${++pickers}`;
+  const box = h('div', { className: 'picker' });
+  const picker = { el: box, value: undefined };
+  function draw(url) {
+    const input = h('input', { type: 'file', accept: 'image/*', className: 'sr', id, onchange: async () => {
+      if (!input.files[0]) return;
+      try {
+        picker.value = await shrink(input.files[0], 1440);
+        draw(URL.createObjectURL(picker.value));
+        onchange();
+      } catch (e) { console.error(e); input.value = ''; toast(t('photoFail')); }
+    } });
+    box.replaceChildren(...[url && h('img', { src: url, alt: t('photoAlt') }), h('div', { className: 'picker-row' },
+      input, h('label', { className: 'button ghost', htmlFor: id }, t(url ? 'photoChange' : 'photoAdd')),
+      url && btn('text', t('photoRemove'), () => { picker.value = null; draw(null); onchange(); }))].filter(Boolean));
+  }
+  picker.reset = (url) => { picker.value = undefined; draw(url); };
+  draw(currentUrl);
+  return picker;
 }
 
 // ---------- 본문 ----------
@@ -152,14 +199,17 @@ function passageBox(reading) {
 async function dayView(day, live) {
   const [reading, saved] = await Promise.all([store.reading(day), store.entry(day)]);
   if (!live()) return;
+  const photoUrl = saved?.post?.photo_path ? (await store.photoUrls([saved.post.photo_path])).get(saved.post.photo_path) : null;
+  if (!live()) return;
   const draftKey = `cdb.draft.${uid}.${day}`;
   const draft = localStorage.getItem(draftKey); // 저장 전에 앱이 꺼졌을 때를 위한 임시 보관
-  const entry = { note: '', visible_to_admin: false, completed_at: null, ...saved };
+  const entry = { note: '', completed_at: null, post: null, ...saved };
   const isFuture = day > today();
 
   const status = h('span', { className: 'status', role: 'status' });
   const area = h('textarea', { value: draft ?? entry.note, placeholder: t('notePh'), maxLength: 10000, rows: 7, id: 'note', readOnly: isFuture });
-  const visible = h('input', { type: 'checkbox', checked: entry.visible_to_admin, disabled: isFuture, onchange: refresh });
+  const feed = h('input', { type: 'checkbox', checked: Boolean(entry.post), disabled: isFuture, onchange: refresh });
+  const photo = photoPicker(photoUrl, () => refresh());
   const saveButton = btn('primary', t('save'), () => save());
   const shareButton = btn('ghost', t('share'), async () => {
     if (dirty() || !entry.completed_at) return toast(t('saveFirst'));
@@ -169,9 +219,10 @@ async function dayView(day, live) {
   });
   let busy = false;
 
-  function dirty() { return area.value !== entry.note || visible.checked !== entry.visible_to_admin; }
+  function dirty() { return area.value !== entry.note || feed.checked !== Boolean(entry.post) || (feed.checked && photo.value !== undefined); }
   function refresh() {
     const changed = dirty();
+    photo.el.hidden = !feed.checked;
     status.textContent = changed ? t('unsaved') : '';
     saveButton.textContent = t(busy ? 'saving' : changed || !entry.completed_at ? 'save' : 'saved');
     // 빈 칸으로는 별을 받을 수 없음. 저장했던 글을 모두 지우고 저장하면 별도 사라짐
@@ -181,15 +232,19 @@ async function dayView(day, live) {
     if (busy) return false;
     busy = true;
     refresh();
-    const next = { note: area.value, visible_to_admin: visible.checked,
+    const picked = photo.value, wasPosted = Boolean(entry.post);
+    const hasText = Boolean(area.value.trim());
+    const next = { note: area.value, feed: feed.checked && hasText, photo: picked,
       completed_at: area.value.trim() ? entry.completed_at ?? new Date().toISOString() : null };
     const newStar = next.completed_at && !entry.completed_at;
     let ok = true;
     try {
-      await store.saveEntry(day, next);
-      Object.assign(entry, next);
+      const post = await store.saveEntry(day, next, entry.post);
+      Object.assign(entry, { note: next.note, completed_at: next.completed_at, post });
+      if (photo.value === picked) photo.value = undefined;
+      if (!post) { feed.checked = false; photo.reset(null); }
       if (localStorage.getItem(draftKey) === next.note) localStorage.removeItem(draftKey);
-      toast(t(newStar ? 'savedStar' : 'savedOk'));
+      toast(t(newStar ? 'savedStar' : post && !wasPosted ? 'posted' : 'savedOk'));
     } catch (e) { ok = false; console.error(e); toast(t('saveFail')); }
     busy = false;
     refresh();
@@ -217,7 +272,7 @@ async function dayView(day, live) {
     reading && passageBox(reading),
     h('section', { className: 'write' },
       h('div', { className: 'row' }, h('label', { htmlFor: 'note' }, t('note')), status), area,
-      h('label', { className: 'check' }, visible, t('visible'))),
+      h('label', { className: 'check' }, feed, t('toFeed')), photo.el),
     finish);
   editor = { dirty, save, discard: () => localStorage.removeItem(draftKey) };
 }
@@ -262,8 +317,7 @@ async function shareDialog(day, reading, note) {
   // 아이폰은 바로 내려받으면 사진 앱이 아닌 '파일'에 들어가므로, 공유 창의 '이미지 저장'을 씀
   async function saveImage() {
     const file = new File([jpg], `embrace-daily-bible-${day}.jpg`, { type: 'image/jpeg' });
-    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    if (ios && navigator.canShare?.({ files: [file] })) {
+    if (isIos && navigator.canShare?.({ files: [file] })) {
       try { return await navigator.share({ files: [file] }); } catch (e) { if (e.name === 'AbortError') return; }
     }
     download(file, file.name);
@@ -302,8 +356,8 @@ async function shareView(token, live) {
 }
 
 // ---------- 달력 ----------
-const monthArg = (arg) => (/^\d{4}-(0[1-9]|1[0-2])$/.test(arg ?? '') ? arg : today().slice(0, 7));
-function monthBar(month, base) {
+export const monthArg = (arg) => (/^\d{4}-(0[1-9]|1[0-2])$/.test(arg ?? '') ? arg : today().slice(0, 7));
+export function monthBar(month, base) {
   const [y, m] = month.split('-').map(Number);
   const link = (d) => `${base}/${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
   return h('div', { className: 'daybar' },
@@ -342,7 +396,41 @@ async function squareJpeg(file) {
   canvas.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 320, 320);
   return toBlob(canvas, 'image/jpeg');
 }
-function meView() {
+const signOut = async () => {
+  try {
+    const endpoint = await unsubscribe().catch(() => null); // 다음 사람에게 내 알림이 가지 않게
+    if (endpoint) await store.dropDevice(endpoint).catch(console.error);
+    await store.signOut();
+  } catch (e) { fail(e); }
+};
+function reminderBox(saved) {
+  const state = pushState();
+  const on = h('input', { type: 'checkbox', checked: Boolean(saved?.enabled) && state === 'ok' && Notification.permission === 'granted', disabled: state !== 'ok' });
+  const at = h('input', { type: 'time', value: (saved?.at ?? '07:00').slice(0, 5), 'aria-label': t('remindAt'), required: true, disabled: state !== 'ok' });
+  const apply = async () => {
+    if (!at.value) return;
+    on.disabled = at.disabled = true;
+    try {
+      if (on.checked) {
+        if (!await allowNotifications()) { on.checked = false; toast(t('remindBlocked')); return; }
+        const endpoint = await subscribe();
+        if (endpoint) await store.saveDevice(endpoint);
+      }
+      await store.saveReminder({ enabled: on.checked, at: at.value, tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
+      toast(on.checked ? t('remindOn', { time: at.value }) : t('remindOff'));
+    } catch (e) { on.checked = !on.checked; fail(e); } finally { on.disabled = at.disabled = false; test.hidden = !on.checked; }
+  };
+  on.onchange = apply;
+  at.onchange = () => { if (on.checked) apply(); };
+  const test = btn('text', t('remindTest'), () => preview().catch(fail), { hidden: !on.checked });
+  const why = { install: 'remindInstall', unsupported: 'remindUnsupported', blocked: 'remindBlocked' }[state];
+  return h('section', { className: 'reminder' }, h('h2', {}, t('remind')),
+    h('div', { className: 'row' }, h('label', { className: 'check' }, on, t('remindLabel')), at),
+    why ? h('p', { className: 'hint' }, t(why)) : test, DEMO && h('p', { className: 'hint' }, t('remindDemo')));
+}
+async function meView(live = () => true) {
+  const saved = await store.reminder();
+  if (!live()) return;
   const name = h('input', { id: 'name', value: me.display_name, maxLength: 40, autocomplete: 'name' });
   const file = h('input', { type: 'file', accept: 'image/*', className: 'sr', id: 'photo', onchange: async () => {
     if (!file.files[0]) return;
@@ -358,6 +446,8 @@ function meView() {
       e.preventDefault();
       try { await store.saveName(name.value.trim()); me.display_name = name.value.trim(); toast(t('savedOk')); meView(); } catch (err) { fail(err); }
     } }, h('label', { htmlFor: 'name' }, t('name')), h('div', { className: 'inline-form' }, name, h('button', { className: 'primary' }, t('save')))),
+    h('p', { className: 'hint' }, me.tents ? `TENT: ${me.tents.name}` : t('noTent'), h('br'), t('starsSeen')),
+    reminderBox(saved),
     h('div', { className: 'stack' },
       btn('ghost', t('export'), async () => {
         try {
@@ -366,54 +456,97 @@ function meView() {
           download(new Blob(['\ufeff', text], { type: 'text/plain;charset=utf-8' }), `embrace-daily-bible-${today()}.txt`);
         } catch (e) { fail(e); }
       }),
-      btn('text', t('logout'), () => store.signOut().catch(fail))));
+      btn('text', t('logout'), signOut)));
 }
 
-// ---------- 관리자 ----------
-async function adminView(arg, live) {
-  const month = monthArg(arg);
-  const { days } = monthGrid(...month.split('-').map(Number));
-  const from = days[0], to = days.at(-1), now = today();
-  const [members, notes, count, todays] = await Promise.all([
-    store.overview(from, to), store.notes(from, to), store.countReadings(from, to), store.overview(now, now)]);
+// ---------- 피드 ----------
+const KINDS = [['amen', '🙏'], ['heart', '❤️'], ['cheer', '💪']];
+function when(iso) {
+  const min = Math.round((Date.now() - new Date(iso)) / 60000);
+  const rel = new Intl.RelativeTimeFormat(lang === 'ko' ? 'ko' : 'en', { numeric: 'auto' });
+  if (min < 1) return t('justNow');
+  if (min < 60) return rel.format(-min, 'minute');
+  if (min < 1440) return rel.format(-Math.floor(min / 60), 'hour');
+  if (min < 10080) return rel.format(-Math.floor(min / 1440), 'day');
+  return new Date(iso).toLocaleDateString(lang === 'ko' ? 'ko-KR' : 'en-AU', { year: 'numeric', month: 'short', day: 'numeric' });
+}
+function postCard(p, urls) {
+  const mine = new Set(p.mine), counts = { ...p.counts };
+  const reactions = h('div', { className: 'reactions' }, KINDS.map(([kind, icon]) => {
+    const count = h('span', {});
+    const b = btn('', [h('span', { 'aria-hidden': 'true' }, icon), t(kind), count], async () => {
+      const on = !mine.has(kind);
+      const flip = (to) => { if (to) mine.add(kind); else mine.delete(kind); counts[kind] = (counts[kind] ?? 0) + (to ? 1 : -1); draw(); };
+      b.disabled = true;
+      flip(on);
+      try { await store.react(p.id, kind, on); } catch (e) { flip(!on); fail(e); }
+      b.disabled = false;
+    });
+    const draw = () => { count.textContent = counts[kind] || ''; b.className = mine.has(kind) ? 'on' : ''; b.setAttribute('aria-pressed', String(mine.has(kind))); };
+    draw();
+    return b;
+  }));
+  const card = h('article', { className: 'post' },
+    h('div', { className: 'post-head' }, avatar(p), h('div', {}, h('strong', {}, p.display_name || t('noName')),
+      h('p', { className: 'hint' }, [p.tent, when(p.created_at)].filter(Boolean).join(' · '))),
+      (p.user_id === uid || me.role === 'admin') && btn('text', t('delete'), async (e) => {
+        if (!confirm(t('deleteAsk'))) return;
+        e.target.disabled = true;
+        try { await store.deletePost(p); card.remove(); toast(t('deleted')); } catch (err) { e.target.disabled = false; fail(err); }
+      })),
+    p.photo_path && h('img', { className: 'post-photo', src: urls.get(p.photo_path) ?? '', alt: t('photoAlt'), loading: 'lazy' }),
+    p.book && h('p', { className: 'post-ref' }, star(), formatReference(p, lang)),
+    p.body && h('p', { className: 'pre' }, p.body), reactions);
+  return card;
+}
+async function feedView(live) {
+  const load = async (last) => {
+    const posts = await store.feed(last);
+    return { posts, urls: await store.photoUrls(posts.map((p) => p.photo_path).filter(Boolean)) };
+  };
+  const first = await load();
   if (!live()) return;
-  const doneNow = todays.filter((p) => p.days.length).length;
-
-  const area = h('textarea', { rows: 6, placeholder: t('planEx'), id: 'plan', oninput: check });
-  const result = h('div', { className: 'plan-result' });
-  const save = btn('primary', '', async () => {
-    const { rows } = parsePlan(area.value);
-    save.disabled = true;
-    try { await store.saveReadings(rows); toast(t('savedOk')); render(); } catch (e) { save.disabled = false; fail(e); }
-  });
-  function check() {
-    const { rows, errors } = parsePlan(area.value);
-    save.textContent = t('planSave', { n: rows.length });
-    save.disabled = !rows.length || errors.length > 0;
-    result.replaceChildren(
-      ...(errors.length ? [h('p', { className: 'bad' }, t('planBad')), h('ul', {}, errors.map((e) => h('li', {}, `${e.line}: ${e.text}${e.duplicate ? ` (${t('planDup')})` : ''}`)))] : []),
-      ...(rows.length ? [h('ul', {}, rows.map((r) => h('li', {}, `${r.day} · ${formatReference(r, lang)}${r.title ? ` · ${r.title}` : ''}`)))] : []));
+  const area = h('textarea', { rows: 2, maxLength: 2000, placeholder: t('postPh'), 'aria-label': t('postPh'), oninput: refresh });
+  const photo = photoPicker(null, () => refresh());
+  const send = btn('primary', t('postSend'), async () => { if (await submit()) render(); });
+  let busy = false;
+  const dirty = () => Boolean(area.value.trim() || photo.value);
+  function refresh() { send.disabled = busy || !dirty(); }
+  async function submit() {
+    if (busy) return false;
+    busy = true;
+    refresh();
+    try {
+      await store.addPost(area.value.trim(), photo.value);
+      area.value = '';
+      photo.reset(null);
+      toast(t('posted'));
+      return true;
+    } catch (e) { fail(e); return false; } finally { busy = false; refresh(); }
   }
-  check();
+  refresh();
 
-  shell('admin',
-    h('dl', { className: 'stats two' }, h('div', { className: 'main' }, h('dd', {}, `${doneNow} / ${todays.length}`), h('dt', {}, t('doneToday'))),
-      h('div', {}, h('dd', {}, String(members.length)), h('dt', {}, t('members')))),
-    monthBar(month, '#/admin'),
-    h('section', {}, h('h2', {}, t('members')), h('ul', { className: 'members' }, members.map((p) => {
-      const set = new Set(p.days);
-      return h('li', {}, avatar(p), h('div', {}, h('div', { className: 'row' }, h('strong', {}, p.display_name || t('noName')), h('span', {}, p.days.length + dayUnit())),
-        h('div', { className: 'dots', 'aria-hidden': 'true' }, days.map((d) => h('i', { className: set.has(d) ? 'on' : '', title: d })))));
-    }))),
-    h('section', {}, h('h2', {}, t('sharedNotes')), notes.length ? notes.map((n) => h('article', { className: 'note' },
-      h('p', { className: 'hint' }, `${n.display_name || t('noName')} · ${formatDay(n.day, lang)}`), h('p', { className: 'pre' }, n.note))) : h('p', { className: 'hint' }, t('noNotes'))),
-    h('section', {}, h('h2', {}, t('plan')), h('p', { className: 'hint' }, t('planCount', { n: count })),
-      h('label', { htmlFor: 'plan', className: 'hint' }, t('planHint')), area, result, save));
+  const list = h('div', { className: 'feed' });
+  const more = btn('ghost', t('more'), async () => {
+    more.disabled = true;
+    try { add(await load(more.last)); } catch (e) { fail(e); }
+    more.disabled = false;
+  });
+  function add({ posts, urls }) {
+    list.append(...posts.map((p) => postCard(p, urls)));
+    more.last = posts.at(-1);
+    more.hidden = posts.length < 20;
+  }
+  add(first);
+  shell('feed', h('section', { className: 'composer' }, area, photo.el, send),
+    first.posts.length ? list : h('p', { className: 'empty' }, t('feedEmpty')), more);
+  editor = { dirty, save: submit, discard() {} };
 }
 
 // ---------- 시작 ----------
 async function start() {
   setLang(lang);
+  saveLang(lang);
   try {
     store = await createStore();
     uid = store ? await store.session() : null;

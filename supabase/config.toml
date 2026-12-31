@@ -1,3 +1,7 @@
 # 로그인 확인은 함수 안에서 직접 합니다.
 [functions.esv]
 verify_jwt = false
+
+# 비밀값(x-cron-secret)으로 직접 확인합니다.
+[functions.remind]
+verify_jwt = false

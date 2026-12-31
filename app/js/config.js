@@ -1,8 +1,8 @@
 // 앱 설정. Supabase의 URL과 anon(publishable) 키는 공개되어도 되는 값입니다.
 // service_role(secret) 키는 절대 여기에 넣지 마세요.
 const ENVIRONMENTS = {
-  dev:  { supabaseUrl: '', supabaseKey: '', esv: false },
-  prod: { supabaseUrl: '', supabaseKey: '', esv: false },
+  dev:  { supabaseUrl: '', supabaseKey: '', vapidPublicKey: '', esv: false },
+  prod: { supabaseUrl: '', supabaseKey: '', vapidPublicKey: '', esv: false },
 };
 
 export const APP = {

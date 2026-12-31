@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test tests/app.test.mjs",
-    "start": "node tests/serve.mjs"
+    "start": "node tests/serve.mjs",
+    "keys": "node tests/make-keys.mjs"
   }
 }
