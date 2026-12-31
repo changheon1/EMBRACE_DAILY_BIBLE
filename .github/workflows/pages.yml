@@ -1,0 +1,60 @@
+name: Deploy to GitHub Pages
+
+# main    -> PROD  https://<계정>.github.io/<저장소>/
+# develop -> DEV   https://<계정>.github.io/<저장소>/dev/
+on:
+  push:
+    branches: ["main", "develop"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PROD (main)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: prod
+      - name: Checkout DEV (develop)
+        uses: actions/checkout@v4
+        with:
+          ref: develop
+          path: dev
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test
+        run: |
+          (cd prod && npm test)
+          (cd dev && npm test)
+      - name: Setup Pages
+        id: pages
+        uses: actions/configure-pages@v5
+      - name: Build site
+        env:
+          BASE: ${{ steps.pages.outputs.base_url }}
+        run: |
+          mkdir site
+          cp -r prod/app/. site/
+          cp -r dev/app site/dev
+          sed -i "s|__BASE_URL__|${BASE%/}/|" site/index.html
+          sed -i "s|__BASE_URL__|${BASE%/}/dev/|; s|<title>|<title>[DEV] |" site/dev/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

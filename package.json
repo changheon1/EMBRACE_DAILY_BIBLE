@@ -1,0 +1,9 @@
+{
+  "name": "church-daily-bible",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/app.test.mjs",
+    "start": "node tests/serve.mjs"
+  }
+}
