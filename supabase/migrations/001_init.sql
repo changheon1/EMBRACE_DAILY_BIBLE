@@ -90,7 +90,7 @@ language sql stable security definer set search_path = '' as $$
   join public.entries e on e.id = s.entry_id
   join public.profiles p on p.id = e.user_id
   left join public.readings r on r.day = e.day
-  where s.token = p_token;
+  where s.token = p_token and e.completed_at is not null;
 $$;
 
 -- 관리자: 회원별 완료 날짜 (묵상 글은 포함하지 않음)

@@ -52,7 +52,7 @@ export function demoStore() {
     async deleteShare(token) { delete db.shares[token]; save(); },
     async shared(token) {
       const s = db.shares[token];
-      if (!s) return null;
+      if (!s || !db.entries[s.day]?.completed_at) return null;
       const { day: _, ...reading } = db.readings[s.day] ?? { book: null };
       return { ...db.me, day: s.day, note: s.include_note ? db.entries[s.day].note : null, ...reading };
     },

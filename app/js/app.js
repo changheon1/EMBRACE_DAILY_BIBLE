@@ -10,7 +10,8 @@ const root = document.getElementById('app');
 const dayUnit = () => (lang === 'ko' ? '일' : ' days');
 const inKakao = /KAKAOTALK/i.test(navigator.userAgent);
 let store, uid = null, me = null, turn = 0;
-let leave = null; // 화면을 떠나기 전에 할 일 (묵상 저장)
+let editor = null; // 지금 쓰고 있는 묵상: { dirty, save, discard }
+let here = '';
 
 const go = (hash) => { if (location.hash === hash) render(); else location.hash = hash; };
 const fail = (e) => { console.error(e); toast(t('error')); };
@@ -20,7 +21,7 @@ const avatar = (person, cls = 'avatar') => {
   return url ? h('img', { className: cls, src: url, alt: '' })
     : h('span', { className: `${cls} initial`, 'aria-hidden': 'true' }, [...(person.display_name || '?')][0]);
 };
-const langButton = () => btn('lang', lang === 'ko' ? 'EN' : '한글', () => { setLang(lang === 'ko' ? 'en' : 'ko'); render(); },
+const langButton = () => btn('lang', lang === 'ko' ? 'EN' : '한글', () => guarded(() => { setLang(lang === 'ko' ? 'en' : 'ko'); render(); }),
   { 'aria-label': lang === 'ko' ? 'Switch to English' : '한국어로 바꾸기' });
 
 // ---------- 틀 ----------
@@ -36,16 +37,42 @@ function shell(active, ...content) {
   );
 }
 
+// 저장하지 않은 글이 있으면 먼저 물어보고 이동
+let asking = null;
+function guarded(proceed) {
+  if (!editor?.dirty()) return proceed();
+  if (asking) { asking.proceed = proceed; return; }
+  asking = { proceed };
+  const target = editor;
+  const leaveNow = () => { const next = asking.proceed; dialog.close(); editor = null; next(); };
+  const save = btn('primary', t('askSave'), async () => {
+    save.disabled = true;
+    if (await target.save()) leaveNow(); else save.disabled = false;
+  });
+  const dialog = h('dialog', { className: 'sheet ask', 'aria-labelledby': 'ask-title', onclose: () => { dialog.remove(); asking = null; } },
+    h('div', { className: 'sheet-in' }, h('h2', { id: 'ask-title' }, t('askTitle')), h('p', {}, t('askBody')), save,
+      btn('ghost', t('askStay'), () => dialog.close()),
+      btn('text', t('askDiscard'), () => { target.discard(); leaveNow(); })));
+  document.body.append(dialog);
+  dialog.showModal();
+}
+function onHash() {
+  if (location.hash === here) return;
+  const target = location.hash;
+  if (editor?.dirty()) {
+    history.replaceState(null, '', here);
+    guarded(() => go(target));
+  } else render();
+}
+
 async function render() {
   const mine = ++turn;
   const live = () => mine === turn;
-  const flush = leave;
-  leave = null;
+  editor = null;
+  here = location.hash;
   document.querySelectorAll('dialog').forEach((d) => d.close());
   const [, page = 'today', arg] = location.hash.split('/');
   try {
-    if (flush) await flush();
-    if (!live()) return;
     if (!store) return loginView();
     if (page === 'share' && arg) return await shareView(arg, live);
     if (!uid) return loginView();
@@ -126,72 +153,54 @@ async function dayView(day, live) {
   const [reading, saved] = await Promise.all([store.reading(day), store.entry(day)]);
   if (!live()) return;
   const draftKey = `cdb.draft.${uid}.${day}`;
-  const draft = localStorage.getItem(draftKey);
+  const draft = localStorage.getItem(draftKey); // 저장 전에 앱이 꺼졌을 때를 위한 임시 보관
   const entry = { note: '', visible_to_admin: false, completed_at: null, ...saved };
-  if (draft !== null) entry.note = draft;
   const isFuture = day > today();
 
   const status = h('span', { className: 'status', role: 'status' });
-  const area = h('textarea', { value: entry.note, placeholder: t('notePh'), maxLength: 10000, rows: 7, id: 'note' });
-  let timer, chain = Promise.resolve();
+  const area = h('textarea', { value: draft ?? entry.note, placeholder: t('notePh'), maxLength: 10000, rows: 7, id: 'note', readOnly: isFuture });
+  const visible = h('input', { type: 'checkbox', checked: entry.visible_to_admin, disabled: isFuture, onchange: refresh });
+  const saveButton = btn('primary', t('save'), () => save());
+  const shareButton = btn('ghost', t('share'), async () => {
+    if (dirty() || !entry.completed_at) return toast(t('saveFirst'));
+    shareButton.disabled = true;
+    try { await shareDialog(day, reading, entry.note); } catch (e) { fail(e); }
+    shareButton.disabled = false;
+  });
+  let busy = false;
 
-  // 저장은 순서대로 한 번에 하나씩. 실패해도 글은 이 기기에 남아 있음
-  const persist = (patch) => { chain = chain.catch(() => {}).then(() => store.saveEntry(day, patch)); return chain; };
-  async function saveNote() {
-    clearTimeout(timer);
-    const note = area.value;
-    if (localStorage.getItem(draftKey) === null) return;
-    status.textContent = t('saving');
+  function dirty() { return area.value !== entry.note || visible.checked !== entry.visible_to_admin; }
+  function refresh() {
+    const changed = dirty();
+    status.textContent = changed ? t('unsaved') : '';
+    saveButton.textContent = t(busy ? 'saving' : changed || !entry.completed_at ? 'save' : 'saved');
+    // 빈 칸으로는 별을 받을 수 없음. 저장했던 글을 모두 지우고 저장하면 별도 사라짐
+    saveButton.disabled = busy || !changed || (!area.value.trim() && !entry.completed_at && !entry.note);
+  }
+  async function save() {
+    if (busy) return false;
+    busy = true;
+    refresh();
+    const next = { note: area.value, visible_to_admin: visible.checked,
+      completed_at: area.value.trim() ? entry.completed_at ?? new Date().toISOString() : null };
+    const newStar = next.completed_at && !entry.completed_at;
+    let ok = true;
     try {
-      await persist({ note });
-      if (localStorage.getItem(draftKey) === note) localStorage.removeItem(draftKey);
-      status.textContent = t('saved');
-    } catch (e) {
-      console.error(e);
-      status.textContent = t('saveFail');
-    }
+      await store.saveEntry(day, next);
+      Object.assign(entry, next);
+      if (localStorage.getItem(draftKey) === next.note) localStorage.removeItem(draftKey);
+      toast(t(newStar ? 'savedStar' : 'savedOk'));
+    } catch (e) { ok = false; console.error(e); toast(t('saveFail')); }
+    busy = false;
+    refresh();
+    return ok;
   }
   area.addEventListener('input', () => {
-    localStorage.setItem(draftKey, area.value);
-    status.textContent = '';
-    clearTimeout(timer);
-    timer = setTimeout(saveNote, 1000);
+    if (area.value === entry.note) localStorage.removeItem(draftKey); else localStorage.setItem(draftKey, area.value);
+    refresh();
   });
-  area.addEventListener('blur', saveNote);
-  leave = saveNote;
-  if (draft !== null) saveNote();
-
-  const visible = h('input', { type: 'checkbox', checked: entry.visible_to_admin, onchange: async () => {
-    try { await persist({ visible_to_admin: visible.checked }); } catch (e) { visible.checked = !visible.checked; fail(e); }
-  } });
-
-  const finish = h('section', { className: 'finish' });
-  async function setDone(done, button) {
-    button.disabled = true;
-    try {
-      await saveNote();
-      const completed_at = done ? new Date().toISOString() : null;
-      await persist({ completed_at });
-      entry.completed_at = completed_at;
-      drawFinish(done);
-    } catch (e) { button.disabled = false; fail(e); }
-  }
-  function drawFinish(pop = false) {
-    if (isFuture) return finish.replaceChildren(h('p', { className: 'hint' }, t('future')));
-    if (!entry.completed_at) {
-      return finish.replaceChildren(btn('primary big', [star(), t('complete')], (e) => setDone(true, e.currentTarget)));
-    }
-    finish.replaceChildren(
-      h('div', { className: `earned${pop ? ' pop' : ''}` }, star('star big'), h('p', {}, t('completed'))),
-      btn('primary', t('share'), async (e) => {
-        const b = e.currentTarget;
-        b.disabled = true;
-        try { await saveNote(); await shareDialog(day, reading, area.value); } catch (err) { fail(err); }
-        b.disabled = false;
-      }),
-      btn('text', t('undo'), (e) => setDone(false, e.currentTarget)));
-  }
-  drawFinish();
+  refresh();
+  const finish = isFuture ? h('p', { className: 'hint' }, t('future')) : h('div', { className: 'pair' }, saveButton, shareButton);
 
   const isToday = day === today();
   shell('today',
@@ -210,6 +219,7 @@ async function dayView(day, live) {
       h('div', { className: 'row' }, h('label', { htmlFor: 'note' }, t('note')), status), area,
       h('label', { className: 'check' }, visible, t('visible'))),
     finish);
+  editor = { dirty, save, discard: () => localStorage.removeItem(draftKey) };
 }
 
 // ---------- 공유 ----------
@@ -408,14 +418,15 @@ async function start() {
     store = await createStore();
     uid = store ? await store.session() : null;
     if (uid) me = await store.me();
-    store?.onSignedOut(() => { uid = null; me = null; leave = null; go('#/today'); });
+    store?.onSignedOut(() => { uid = null; me = null; editor = null; go('#/today'); });
   } catch (e) {
     console.error(e);
     root.replaceChildren(h('div', { className: 'empty' }, h('p', {}, t('error')), btn('ghost', t('retry'), () => location.reload())));
     return;
   }
-  window.addEventListener('hashchange', render);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) leave?.(); });
+  if (!location.hash) history.replaceState(null, '', '#/today');
+  window.addEventListener('hashchange', onHash);
+  window.addEventListener('beforeunload', (e) => { if (editor?.dirty()) e.preventDefault(); });
   render();
 }
 start();

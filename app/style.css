@@ -72,9 +72,7 @@ button:disabled { opacity: .5; cursor: default; }
 textarea, input:not([type]) { width: 100%; font: 17px/1.7 var(--font); color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; resize: vertical; }
 .check { display: flex; gap: 10px; align-items: center; min-height: 44px; }
 .check input { width: 22px; height: 22px; accent-color: var(--navy); flex: none; }
-.earned { background: var(--star-bg); border-radius: 16px; padding: 18px; display: flex; align-items: center; gap: 14px; font-weight: 700; font-size: 18px; }
-.pop .star { animation: pop .6s cubic-bezier(.2, 1.6, .4, 1); }
-@keyframes pop { from { transform: scale(0) rotate(-70deg); } }
+textarea::placeholder { color: var(--soft); opacity: .75; }
 .empty { padding: 24px; border: 1px dashed var(--line); border-radius: 16px; text-align: center; display: grid; gap: 8px; justify-items: center; }
 
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 8px; }
