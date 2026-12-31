@@ -9,7 +9,7 @@ self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 async function show() {
   const saved = await caches.match(new URL('lang', self.registration.scope).href);
   const { title, body } = TEXT[saved ? await saved.text() : 'ko'] ?? TEXT.ko;
-  return self.registration.showNotification(title, { body, icon: 'img/icon-180.png', badge: 'img/icon-180.png', tag: 'daily-reminder' });
+  return self.registration.showNotification(title, { body, icon: 'img/icon-180.png', badge: 'img/badge-96.png', tag: 'daily-reminder' });
 }
 self.addEventListener('push', (e) => e.waitUntil(show()));
 self.addEventListener('message', (e) => { if (e.data === 'preview') e.waitUntil(show()); });

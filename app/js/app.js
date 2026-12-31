@@ -1,10 +1,10 @@
 import { APP, DEMO, CONFIG } from './config.js';
 import { createStore } from './data.js';
-import { h, star, toast, download } from './dom.js';
+import { h, star, logo, toast, download } from './dom.js';
 import { t, lang, setLang } from './i18n.js';
 import { loadPassage, formatReference, krvLink } from './bible.js';
 import { today, addDays, isDay, parse, monthGrid, currentStreak, longestStreak, formatDay } from './dates.js';
-import { drawCard, loadImage, toBlob } from './card.js';
+import { drawCard, loadImage, loadFonts, toBlob } from './card.js';
 import { starsView, membersView, planView } from './admin.js';
 import { pushState, saveLang, allowNotifications, subscribe, unsubscribe, preview, isIos } from './push.js';
 
@@ -33,7 +33,7 @@ export function shell(active, ...content) {
   if (me.role === 'admin') tabs.push(['admin', '#/stars']);
   else if (me.role === 'keeper') tabs.push(['tent', '#/stars']);
   root.replaceChildren(
-    h('header', { className: 'top' }, h('a', { className: 'brand', href: '#/today' }, star(), APP.name[lang]), langButton()),
+    h('header', { className: 'top' }, h('a', { className: 'brand', href: '#/today' }, logo(), APP.name[lang]), langButton()),
     DEMO && h('p', { className: 'demo' }, t('demoNote')),
     h('main', {}, ...content),
     h('nav', { className: 'tabs', 'aria-label': APP.name[lang] }, tabs.map(([key, href]) =>
@@ -110,15 +110,15 @@ function loginView() {
   ];
   root.replaceChildren(h('div', { className: 'login' },
     h('div', { className: 'login-top' }, langButton()),
-    h('div', { className: 'login-copy' }, star('star big'), h('p', { className: 'church' }, APP.name[lang]),
-      h('h1', {}, t('loginLead')), h('p', {}, t('loginSub'))),
+    h('div', { className: 'login-copy' }, logo('logo big'), h('h1', { className: 'wordmark', 'aria-label': APP.name[lang] }, h('span', {}, 'EMBRACE'), h('em', {}, 'DAILY'), h('span', {}, 'BIBLE')),
+      h('p', { className: 'lead' }, t('loginLead')), h('p', {}, t('loginSub'))),
     h('div', { className: 'login-actions' }, actions)));
 }
 
 function waitingView() {
   root.replaceChildren(h('div', { className: 'login' },
     h('div', { className: 'login-top' }, langButton()),
-    h('div', { className: 'login-copy' }, star('star big'), h('h1', {}, t('waitTitle')), h('p', {}, t('waitBody', { name: me.display_name || t('noName') }))),
+    h('div', { className: 'login-copy' }, logo('logo big'), h('h1', {}, t('waitTitle')), h('p', {}, t('waitBody', { name: me.display_name || t('noName') }))),
     h('div', { className: 'login-actions' }, btn('primary', t('waitCheck'), () => location.reload()), btn('text', t('logout'), signOut))));
 }
 
@@ -336,6 +336,7 @@ async function shareDialog(day, reading, note) {
       h('h3', {}, t('imageTitle')), preview,
       btn('primary', t('saveImage'), saveImage),
       h('p', { className: 'hint' }, t('imgHint'))));
+  await loadFonts();
   await draw();
   document.body.append(dialog);
   dialog.showModal();
@@ -346,7 +347,7 @@ async function shareView(token, live) {
   if (!live()) return;
   const name = s && (s.display_name || t('noName'));
   root.replaceChildren(
-    h('header', { className: 'top' }, h('a', { className: 'brand', href: '#/today' }, star(), APP.name[lang]), langButton()),
+    h('header', { className: 'top' }, h('a', { className: 'brand', href: '#/today' }, logo(), APP.name[lang]), langButton()),
     h('main', { className: 'shared' }, s ? [
       h('div', { className: 'who' }, avatar(s, 'avatar large'), h('div', {}, h('p', {}, h('strong', {}, t('shareBy', { name }))), h('p', { className: 'hint' }, formatDay(s.day, lang))), star('star big')),
       s.book && h('h1', { className: 'ref' }, formatReference(s, lang)), s.title && h('p', { className: 'title' }, s.title),

@@ -20,6 +20,18 @@ export function star(cls = 'star') {
   svg.append(p);
   return svg;
 }
+// 교회 로고 (ejep.au의 로고를 벡터로 다시 그림)
+export const LOGO_PATH = 'M200 50H150A100 100 0 0 0 50 150V425A125 125 0 0 0 300 425V150A100 100 0 0 1 400 50H450A100 100 0 0 1 550 150V200A100 100 0 0 1 450 300H100';
+export function logo(cls = 'logo') {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  el.setAttribute('viewBox', '0 0 600 600');
+  el.setAttribute('class', cls);
+  el.setAttribute('aria-hidden', 'true');
+  const p = document.createElementNS(el.namespaceURI, 'path');
+  p.setAttribute('d', LOGO_PATH);
+  el.append(p);
+  return el;
+}
 let timer;
 export function toast(message) {
   const el = document.getElementById('toast');

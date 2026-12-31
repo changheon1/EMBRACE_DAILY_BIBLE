@@ -1,6 +1,6 @@
 {
   "name": "EMBRACE DAILY BIBLE", "short_name": "EMBRACE", "lang": "ko",
   "start_url": ".", "scope": ".", "display": "standalone",
-  "background_color": "#f3f5fa", "theme_color": "#24345f",
+  "background_color": "#f6f7ef", "theme_color": "#0c2212",
   "icons": [{ "src": "img/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }]
 }
